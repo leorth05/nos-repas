@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from '../logique.js';
+const S = '2026-12-28', P = '2027-01-04';
+const appliquer = (docs, ch) => { docs = structuredClone(docs); for (const { doc, chemin: [a, b], valeur } of ch) { (docs[doc] ||= {})[a] ||= {}; if (valeur === undefined) delete docs[doc][a][b]; else docs[doc][a][b] = valeur; } return docs; };
+const l = (docs, k, s = S) => L.construireCourses(docs, s).lignes.find(x => x.cle === k);
+const semaine = cases => ({ [S]: { cases } });
+
+test('dates : le dimanche ouvre la semaine suivante', () => {
+  assert.equal(L.semaineParDefaut(new Date(2026, 11, 26, 9)), '2026-12-21');
+  assert.equal(L.semaineParDefaut(new Date(2026, 11, 27, 9)), S);
+  assert.equal(L.semaineParDefaut(new Date(2026, 11, 28, 0, 5)), S);
+  assert.equal(L.plusJours('2027-03-22', 7), '2027-03-29');
+});
+test('lecture des quantités', () => {
+  const t = (s, nom, q) => assert.deepEqual(L.lireIngredient(s), { nom, q }, s);
+  t('200 g de riz', 'riz', { g: 200 }); t('riz 200g', 'riz', { g: 200 }); t('1,5 L de lait', 'lait', { ml: 1500 });
+  t('2 courgettes', 'courgettes', { n: 2 }); t("1 boîte de tomates pelées", 'tomates pelées', { 'boîte': 1 });
+  t('chewing-gum', 'chewing-gum', {}); t('½ chou', 'chou', { n: .5 }); t("3 gousses d'ail", 'ail', { gousse: 3 });
+  t('2 c. à s. de miel', 'miel', { 'c. à s.': 2 }); t('gruyère', 'gruyère', {}); t('riz (200 g)', 'riz', { g: 200 }); t('6 œufs', 'œufs', { n: 6 });
+  t('2 glaces', 'glaces', { n: 2 }); t('2 limes', 'limes', { n: 2 });
+  assert.equal(L.lireListe('riz, 1,5 L lait\n- 2 oignons;sel,').length, 4);
+});
+test('sans doublons, quantités additionnées, produits de base à part', () => {
+  const d = semaine({ '0_soir': { nom: 'Chili', ingredients: '600 g de riz, 2 oignons, sel' }, '1_soir': { nom: 'Curry', ingredients: '0,5 kg Riz, oignon, huile d’olive' } });
+  const c = L.construireCourses(d, S);
+  assert.equal(c.lignes.length, 2); assert.equal(l(d, 'riz').quantite, '1,1 kg'); assert.equal(l(d, 'oignon').quantite, '2');
+  assert.deepEqual(c.base, ['sel', 'huile d’olive']);
+});
+test('restes du lendemain : le soir passe pour 4, aussi du dimanche au lundi', () => {
+  const d = { [S]: { cases: { '1_soir': { nom: 'Chili', ingredients: '200 g riz' }, '2_midi': { restes: true }, '6_soir': { nom: 'Dahl', ingredients: '100 g lentilles' } } }, [P]: { cases: { '0_midi': { restes: true } } } };
+  assert.equal(l(d, 'riz').quantite, '400 g'); assert.equal(l(d, 'lentille').quantite, '200 g');
+  assert.equal(L.nomRepas(d, S, '2_midi'), 'Restes : Chili'); assert.equal(L.nomRepas(d, P, '0_midi'), 'Restes : Dahl');
+});
+test('changer un repas garde coches et ajouts manuels', () => {
+  let d = { ...semaine({ '0_soir': { nom: 'Chili', ingredients: '200 g riz' } }), articles: { liste: { 'chewing gum': { nom: 'chewing-gum', q: {} } } } };
+  d = appliquer(d, L.actionCocher(S, l(d, 'riz')));
+  assert.equal(l(d, 'riz').fait, true);
+  const sans = appliquer(d, [{ doc: S, chemin: ['cases', '0_soir'], valeur: undefined }]);
+  assert.equal(l(sans, 'riz').fait, true); assert.ok(l(sans, 'chewing gum'));
+  const plus = appliquer(d, [{ doc: S, chemin: ['cases', '1_soir'], valeur: { nom: 'Curry', ingredients: '300 g riz' } }]);
+  assert.equal(l(plus, 'riz').fait, true); assert.equal(l(plus, 'riz').alerte, 'Il en faut encore 300 g');
+});
+test('vider : disparaît, puis seul le manque revient', () => {
+  let d = { ...semaine({ '0_soir': { nom: 'Chili', ingredients: '200 g riz' } }), articles: { liste: { eponge: { nom: 'éponges', q: {}, coche: true }, savon: { nom: 'savon', q: {} } } } };
+  d = appliquer(d, L.actionCocher(S, l(d, 'riz')));
+  d = appliquer(d, L.actionViderCoches(S, L.construireCourses(d, S).lignes));
+  assert.deepEqual(L.construireCourses(d, S).lignes.map(x => x.cle), ['savon']);
+  d = appliquer(d, [{ doc: S, chemin: ['cases', '1_soir'], valeur: { nom: 'Curry', ingredients: '300 g riz' } }]);
+  assert.equal(l(d, 'riz').quantite, '300 g'); assert.equal(l(d, 'riz').fait, false);
+  assert.deepEqual(l(d, 'riz').detail, ['Chili : 200 g', 'Curry : 300 g', 'Déjà acheté : 200 g']);
+  d = appliquer(d, L.actionCocher(S, l(d, 'riz'))); assert.equal(l(d, 'riz').fait, true);
+  d = appliquer(d, L.actionCocher(S, l(d, 'riz'))); assert.equal(l(d, 'riz').quantite, '300 g');
+});
+test('ajout manuel et ingrédient identiques : une seule ligne', () => {
+  let d = { ...semaine({ '0_soir': { nom: 'Chili', ingredients: '2 tomates' } }), articles: { liste: { tomate: { nom: 'tomate', q: { n: 1 } } } } };
+  assert.equal(l(d, 'tomate').quantite, '3');
+  d = appliquer(d, L.actionCocher(S, l(d, 'tomate')));
+  assert.equal(l(d, 'tomate').fait, true); assert.equal(d.articles.liste.tomate.coche, true);
+});
+test('rayons', () => {
+  const t = (n, r, q) => assert.equal(L.rayonDe(n, q), r, n);
+  t('Sauce soja', 'Épicerie'); t('chewing-gum', 'Épicerie'); t('pommes de terre', 'Fruits et légumes'); t('petits pois surgelés', 'Surgelés'); t('petits pois', 'Fruits et légumes');
+  t('lait de coco', 'Épicerie'); t('pâte brisée', 'Épicerie'); t('pâtes', 'Épicerie'); t('papier toilette', 'Maison'); t('blanc de poulet', 'Viande, poisson et œufs'); t('noix', 'Épicerie');
+  t('tomates', 'Épicerie', { 'boîte': 1 }); t('jus d’orange', 'Boissons'); t('truc inconnu', 'Autres'); t('6 œufs', 'Viande, poisson et œufs'); t('yaourts', 'Produits laitiers'); t('crème fraîche', 'Produits laitiers'); t('fromage râpé', 'Produits laitiers'); t('tofu', 'Épicerie'); t('raviolis', 'Épicerie'); t('lait d’avoine', 'Boissons'); t('maïs', 'Fruits et légumes'); t('pois chiches', 'Épicerie');
+  assert.equal(L.rayonDe('truc', {}, { truc: 'Viande et poisson' }), 'Viande, poisson et œufs');
+  assert.equal(L.rayonDe('truc', {}, { truc: 'Frais' }), 'Épicerie');
+  assert.equal(L.rayonDe('riz', {}, { riz: 'Inconnu' }), 'Épicerie');
+});
+test('détail de la quantité par plat', () => {
+  const d = { [S]: { cases: { '0_soir': { nom: 'Chili', ingredients: '200 g riz' }, '1_midi': { restes: true }, '2_soir': { nom: 'Curry', ingredients: '150 g riz, sel' }, '3_soir': { nom: 'Dahl', ingredients: 'riz' }, '4_soir': { nom: 'curry', ingredients: '150 g riz' } } }, articles: { liste: { riz: { nom: 'riz', q: { g: 100 } } } } };
+  assert.deepEqual(l(d, 'riz').detail, ['Chili, pour 4 : 400 g', 'Curry, 2 fois : 300 g', 'Dahl', 'Ajouté à la main : 100 g']);
+  assert.equal(l(d, 'riz').quantite, '800 g');
+});

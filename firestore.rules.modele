@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Remplacer CODE_SECRET par le code du foyer, dans la console Firebase seulement.
+    match /foyers/{code}/docs/{id} {
+      allow read, write: if code == "CODE_SECRET";
+    }
+  }
+}

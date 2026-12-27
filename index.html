@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Nos repas</title>
+<meta name="claude:search" content="Planning de repas pour deux, du lundi au dimanche, midi et soir, avec la liste de courses rangée par rayon. On touche une case pour noter un repas et ses ingrédients, puis on coche les articles en magasin. Fond blanc, rose et violet pastel, gros boutons, mode sombre au choix.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffd3e6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nos repas">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-192.png">
+<link rel="stylesheet" href="style.css">
+<script>try{if(localStorage.getItem("nos-repas-mode")==="sombre")document.documentElement.dataset.mode="sombre"}catch{}</script>
+</head>
+<body>
+<div id="acces" hidden>
+  <form id="form-code">
+    <h1>Nos repas</h1>
+    <label for="code">Votre code</label>
+    <input id="code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Colle le code ici">
+    <p id="code-erreur" role="alert"></p>
+    <button class="principal">Entrer</button>
+    <p>Une seule fois sur cet iPhone. Il s'en souviendra.</p>
+  </form>
+</div>
+
+<div id="appli" hidden>
+  <header><h1 id="titre"></h1><p id="sous-titre"></p><button id="mode"></button></header>
+  <p id="etat" role="status" hidden></p>
+  <main><div id="semaines" tabindex="-1"></div><div id="vue"></div></main>
+  <div id="dock">
+    <div id="message" role="status" hidden></div>
+    <div id="nav-semaine">
+      <button id="avant" aria-label="Semaine précédente"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="retour"></button>
+      <button id="apres" aria-label="Semaine suivante"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <form id="ajout">
+      <input id="ajout-nom" aria-label="Article à ajouter" placeholder="Ajouter : chewing-gum, 2 laits…" autocomplete="off" enterkeyhint="done">
+      <button aria-label="Ajouter"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    </form>
+    <nav>
+      <button data-vue="semaine"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Semaine</button>
+      <button data-vue="courses"><svg viewBox="0 0 24 24"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6"/></svg>Courses</button>
+    </nav>
+  </div>
+</div>
+
+<dialog id="feuille" aria-labelledby="feuille-titre"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
