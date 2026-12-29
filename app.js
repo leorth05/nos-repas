@@ -133,12 +133,14 @@ function ouvrirCase(s, c) {
   const r = L.lireCase(docs, s, c), connus = L.repasConnus(docs);
   const v = L.veille(s, c), hier = L.lireCase(docs, v.semaine, v.case);
   const peutRestes = c.endsWith('midi') && !r?.restes && hier?.nom;
-  const nom = h('input', { id: 'repas-nom', value: r?.restes ? '' : r?.nom || '', placeholder: 'Pizza, chili, resto…', autocomplete: 'off', enterKeyHint: 'done' });
+  const nom = h('input', { id: 'repas-nom', value: r?.restes ? '' : r?.nom || '', placeholder: 'Pizza, chili, resto…', autocomplete: 'off', enterKeyHint: 'next' });
   const ing = h('textarea', { id: 'repas-ingredients', rows: 2, value: r?.ingredients || '', placeholder: '200 g de riz, 2 courgettes' });
   const gam = h('input', { id: 'repas-gamelle', type: 'checkbox', role: 'switch', checked: L.estGamelle(c, r) });
   const choix = h('div', { className: 'puces choix' });
   let touche = !!r?.ingredients;
   ing.addEventListener('input', () => { touche = true; });
+  // « Suivant » sur le clavier mène aux ingrédients au lieu d'enregistrer un plat sans rien.
+  nom.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ing.focus(); } });
 
   const enregistrer = (valeur, texte) => {
     if (gam.checked !== L.gamelleParDefaut(c)) valeur.gamelle = gam.checked;
@@ -150,7 +152,11 @@ function ouvrirCase(s, c) {
     if (!touche) ing.value = exact?.ingredients || '';
     const liste = [...connus, ...['Pizza', 'Restes', 'Resto'].filter(n => !connus.some(x => L.cle(x.nom) === L.cle(n))).map(n => ({ nom: n }))];
     choix.replaceChildren(...(r && k === L.cle(r.nom || '') ? [] : liste.filter(x => L.cle(x.nom).includes(k) && L.cle(x.nom) !== k).slice(0, 12))
-      .map(x => h('button', { type: 'button', className: 'puce', onclick: () => enregistrer({ nom: x.nom, ...(x.ingredients && { ingredients: x.ingredients }) }) }, x.nom)));
+      .map(x => h('button', { type: 'button', className: 'puce', onclick() {
+        // Des ingrédients déjà tapés à la main passent avant ceux du plat choisi.
+        const i = (touche && ing.value.trim()) || x.ingredients;
+        enregistrer({ nom: x.nom, ...(i && { ingredients: i }) });
+      } }, x.nom)));
     choix.hidden = !choix.children.length;
   };
   nom.addEventListener('input', montrer);
@@ -181,6 +187,9 @@ function ouvrirCase(s, c) {
 /* ---------- Courses ---------- */
 function voirCourses() {
   const { lignes, base: deBase } = L.construireCourses(docs, semaine), blocs = [];
+  const s = semaine, sans = L.repasSansIngredients(docs, s, L.iso(new Date()));
+  if (sans.length) blocs.push(h('div', { className: 'base sans' }, h('b', {}, 'Il manque les ingrédients de :'),
+    h('div', { className: 'puces' }, sans.map(x => h('button', { className: 'puce', onclick: () => ouvrirCase(s, x.case) }, `${x.nom} (${L.nomCase(x.case)})`)))));
   for (const rayon of L.RAYONS) {
     const du = lignes.filter(l => l.rayon === rayon);
     if (du.length) blocs.push(h('section', { className: 'bloc', 'data-rayon': L.cle(rayon).replace(/ /g, '-') }, h('h2', { className: 'rayon' }, rayon), h('ul', { className: 'lignes' }, du.map(ligneCourse))));
@@ -188,8 +197,15 @@ function voirCourses() {
   if (!lignes.length) blocs.push(h('div', { className: 'vide' }, h('h2', {}, 'Rien à acheter'), 'Note des ingrédients dans vos repas, ou ajoute un article en bas.'));
   if (deBase.length) blocs.push(h('div', { className: 'base' }, 'Produits de base, non ajoutés. Touche ce qui manque :',
     h('div', { className: 'puces' }, deBase.map(n => h('button', { className: 'puce', onclick: () => ajouterArticle(n) }, n)))));
+  // La liste ne couvre qu'une semaine : on signale celle d'après, et on peut revenir.
+  const suivante = L.plusJours(semaine, 7), defaut = L.semaineParDefaut(new Date());
+  const n = L.construireCourses(docs, suivante).lignes.filter(l => l.besoin).length;
+  const vers = (texte, but) => h('button', { className: 'second', onclick() { semaine = but; afficher(); scrollTo(0, 0); } }, texte);
+  const passages = [semaine !== defaut && vers(`Revenir aux courses du ${dateCourte(defaut)}`, defaut),
+    n && suivante !== defaut && vers(`Semaine du ${dateCourte(suivante)} : ${n} article${n > 1 ? 's' : ''}`, suivante)].filter(Boolean);
   const faits = lignes.filter(l => l.coche && !l.coche.vide || l.article?.coche);
   if (faits.length) blocs.push(h('button', { className: 'second', id: 'vider', onclick: () => ecrire(L.actionViderCoches(semaine, faits), 'Articles cochés vidés.') }, `Vider les articles cochés (${faits.length})`));
+  blocs.push(...passages);
   return blocs;
 }
 function ligneCourse(l) {
@@ -338,6 +354,10 @@ $('form-code').addEventListener('submit', e => {
 const code = memoire.lire('nos-repas-code');
 if (firebaseConfig && !code) demanderCode(); else demarrer(code);
 if (firebaseConfig) {
+  // Nouvelle version prête : on recharge, sauf si quelqu'un est en train de saisir.
+  if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!$('feuille').open && !$('ajout-nom').value && !deplacement) location.reload();
+  });
   navigator.serviceWorker?.register('sw.js').catch(() => {});
   navigator.storage?.persist?.().catch(() => {});
 }

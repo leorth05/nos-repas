@@ -191,6 +191,17 @@ export function actionViderCoches(semaine, lignes) {
   return ch;
 }
 
+// Repas à venir notés sans ingrédients : rien n'arrive dans les courses, il faut le dire.
+export function repasSansIngredients(docs, semaine, aujourdhui) {
+  const sans = [];
+  for (let j = 0; j < 7; j++) for (const m of MOMENTS) {
+    const c = `${j}_${m}`, r = lireCase(docs, semaine, c);
+    if (!r?.nom || r.restes || plusJours(semaine, j) < aujourdhui || /^rest(e|o)/.test(cle(r.nom))) continue;
+    if (!lireListe(r.ingredients).length) sans.push({ case: c, nom: r.nom });
+  }
+  return sans;
+}
+
 /* ---------- Repas déjà faits, du plus récent au plus ancien ---------- */
 export function repasConnus(docs) {
   const vus = new Map();

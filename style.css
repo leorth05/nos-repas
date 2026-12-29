@@ -118,3 +118,5 @@ header h1,header p{padding-right:56px}
 #semaines{display:flex;margin-inline:-12px;overflow:auto hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;outline:0}
 #semaines::-webkit-scrollbar{display:none}
 .page{flex:0 0 100%;padding:4px 12px 0;scroll-snap-align:start;scroll-snap-stop:always}
+.sans{margin:0 0 16px;padding:14px;border-radius:20px;background:var(--midi);color:var(--ink)}.sans .puce{background:var(--bg)}
+#vue>.second+.second{margin-top:10px}

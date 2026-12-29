@@ -72,3 +72,7 @@ test('détail de la quantité par plat', () => {
   assert.deepEqual(l(d, 'riz').detail, ['Chili, pour 4 : 400 g', 'Curry, 2 fois : 300 g', 'Dahl', 'Ajouté à la main : 100 g']);
   assert.equal(l(d, 'riz').quantite, '800 g');
 });
+test('repas sans ingrédients : signalés, sauf restes, resto et jours passés', () => {
+  const d = semaine({ '0_soir': { nom: 'Passé' }, '2_midi': { restes: true }, '3_midi': { nom: 'Resto' }, '4_midi': { nom: 'Restes voir maison' }, '4_soir': { nom: 'Pâtes bolo' }, '5_midi': { nom: 'Pancake', ingredients: '1 courgette' } });
+  assert.deepEqual(L.repasSansIngredients(d, S, '2026-12-29'), [{ case: '4_soir', nom: 'Pâtes bolo' }]);
+});
