@@ -34,7 +34,7 @@ test('restes du lendemain : le soir passe pour 4, aussi du dimanche au lundi', (
 });
 test('changer un repas garde coches et ajouts manuels', () => {
   let d = { ...semaine({ '0_soir': { nom: 'Chili', ingredients: '200 g riz' } }), articles: { liste: { 'chewing gum': { nom: 'chewing-gum', q: {} } } } };
-  d = appliquer(d, L.actionCocher(S, l(d, 'riz')));
+  d = appliquer(d, L.actionCocher(l(d, 'riz')));
   assert.equal(l(d, 'riz').fait, true);
   const sans = appliquer(d, [{ doc: S, chemin: ['cases', '0_soir'], valeur: undefined }]);
   assert.equal(l(sans, 'riz').fait, true); assert.ok(l(sans, 'chewing gum'));
@@ -43,19 +43,19 @@ test('changer un repas garde coches et ajouts manuels', () => {
 });
 test('vider : disparaît, puis seul le manque revient', () => {
   let d = { ...semaine({ '0_soir': { nom: 'Chili', ingredients: '200 g riz' } }), articles: { liste: { eponge: { nom: 'éponges', q: {}, coche: true }, savon: { nom: 'savon', q: {} } } } };
-  d = appliquer(d, L.actionCocher(S, l(d, 'riz')));
-  d = appliquer(d, L.actionViderCoches(S, L.construireCourses(d, S).lignes));
+  d = appliquer(d, L.actionCocher(l(d, 'riz')));
+  d = appliquer(d, L.actionViderCoches(d));
   assert.deepEqual(L.construireCourses(d, S).lignes.map(x => x.cle), ['savon']);
   d = appliquer(d, [{ doc: S, chemin: ['cases', '1_soir'], valeur: { nom: 'Curry', ingredients: '300 g riz' } }]);
   assert.equal(l(d, 'riz').quantite, '300 g'); assert.equal(l(d, 'riz').fait, false);
-  assert.deepEqual(l(d, 'riz').detail, ['Chili : 200 g', 'Curry : 300 g', 'Déjà acheté : 200 g']);
-  d = appliquer(d, L.actionCocher(S, l(d, 'riz'))); assert.equal(l(d, 'riz').fait, true);
-  d = appliquer(d, L.actionCocher(S, l(d, 'riz'))); assert.equal(l(d, 'riz').quantite, '300 g');
+  assert.deepEqual(l(d, 'riz').detail, ['Chili (28/12) : 200 g', 'Curry (29/12) : 300 g', 'Déjà acheté : 200 g']);
+  d = appliquer(d, L.actionCocher(l(d, 'riz'))); assert.equal(l(d, 'riz').fait, true);
+  d = appliquer(d, L.actionCocher(l(d, 'riz'))); assert.equal(l(d, 'riz').quantite, '300 g');
 });
 test('ajout manuel et ingrédient identiques : une seule ligne', () => {
   let d = { ...semaine({ '0_soir': { nom: 'Chili', ingredients: '2 tomates' } }), articles: { liste: { tomate: { nom: 'tomate', q: { n: 1 } } } } };
   assert.equal(l(d, 'tomate').quantite, '3');
-  d = appliquer(d, L.actionCocher(S, l(d, 'tomate')));
+  d = appliquer(d, L.actionCocher(l(d, 'tomate')));
   assert.equal(l(d, 'tomate').fait, true); assert.equal(d.articles.liste.tomate.coche, true);
 });
 test('rayons', () => {
@@ -69,10 +69,48 @@ test('rayons', () => {
 });
 test('détail de la quantité par plat', () => {
   const d = { [S]: { cases: { '0_soir': { nom: 'Chili', ingredients: '200 g riz' }, '1_midi': { restes: true }, '2_soir': { nom: 'Curry', ingredients: '150 g riz, sel' }, '3_soir': { nom: 'Dahl', ingredients: 'riz' }, '4_soir': { nom: 'curry', ingredients: '150 g riz' } } }, articles: { liste: { riz: { nom: 'riz', q: { g: 100 } } } } };
-  assert.deepEqual(l(d, 'riz').detail, ['Chili, pour 4 : 400 g', 'Curry, 2 fois : 300 g', 'Dahl', 'Ajouté à la main : 100 g']);
+  assert.deepEqual(l(d, 'riz').detail, ['Chili (28/12), pour 4 : 400 g', 'Curry (30/12, 1/1) : 300 g', 'Dahl (31/12)', 'Ajouté à la main : 100 g']);
   assert.equal(l(d, 'riz').quantite, '800 g');
 });
 test('repas sans ingrédients : signalés, sauf restes, resto et jours passés', () => {
   const d = semaine({ '0_soir': { nom: 'Passé' }, '2_midi': { restes: true }, '3_midi': { nom: 'Resto' }, '4_midi': { nom: 'Restes voir maison' }, '4_soir': { nom: 'Pâtes bolo' }, '5_midi': { nom: 'Pancake', ingredients: '1 courgette' } });
-  assert.deepEqual(L.repasSansIngredients(d, S, '2026-12-29'), [{ case: '4_soir', nom: 'Pâtes bolo' }]);
+  assert.deepEqual(L.repasSansIngredients(d, S, '2026-12-29'), [{ semaine: S, case: '4_soir', nom: 'Pâtes bolo', quand: 'vendredi 1/1' }]);
+});
+test('toutes les semaines à venir dans une seule liste, pas les passées', () => {
+  let d = { '2026-12-21': { cases: { '0_soir': { nom: 'Vieux', ingredients: 'navet' } } }, [S]: { cases: { '4_soir': { nom: 'Chili', ingredients: '200 g riz' } } }, [P]: { cases: { '2_soir': { nom: 'Curry', ingredients: '300 g riz, saumon' } } } };
+  assert.deepEqual(L.construireCourses(d, S).lignes.map(x => x.cle), ['saumon', 'riz']);
+  assert.equal(l(d, 'riz').quantite, '500 g');
+  assert.deepEqual(l(d, 'riz').detail, ['Chili (1/1) : 200 g', 'Curry (6/1) : 300 g']);
+  d = appliquer(d, L.actionCocher(l(d, 'riz')));
+  assert.equal(l(d, 'riz').fait, true); assert.equal(l(d, 'riz').quantite, '500 g');
+  assert.equal(l(d, 'riz', P).fait, true);
+  const decoche = appliquer(d, L.actionCocher(l(d, 'riz')));
+  assert.equal(l(decoche, 'riz').quantite, '500 g'); assert.equal(l(decoche, 'riz').fait, false);
+});
+test('coché puis plat ajouté une autre semaine : la coche reste, avec une alerte', () => {
+  let d = semaine({ '0_soir': { nom: 'Chili', ingredients: 'riz' } });
+  d = appliquer(d, L.actionCocher(l(d, 'riz')));
+  d = appliquer(d, [{ doc: P, chemin: ['cases', '0_soir'], valeur: { nom: 'Curry', ingredients: 'riz' } }]);
+  assert.equal(l(d, 'riz').fait, true); assert.equal(l(d, 'riz').alerte, 'Il en faut pour un autre repas');
+  d = appliquer(d, L.actionViderCoches(d));
+  assert.equal(l(d, 'riz').fait, false); assert.deepEqual(l(d, 'riz').detail, ['Curry (4/1)']);
+});
+test('sans quantité : un nouveau plat fait revenir un ingrédient déjà vidé', () => {
+  let d = semaine({ '0_soir': { nom: 'Chili', ingredients: 'tomates' } });
+  d = appliquer(d, L.actionCocher(l(d, 'tomate'))); d = appliquer(d, L.actionViderCoches(d));
+  assert.equal(l(d, 'tomate'), undefined);
+  d = appliquer(d, [{ doc: S, chemin: ['cases', '4_soir'], valeur: { nom: 'Bolo', ingredients: 'tomates' } }]);
+  assert.equal(l(d, 'tomate').fait, false);
+});
+test('mardi matin : efface ce qui a été coché avant, garde le reste', () => {
+  const h = (j, x) => new Date(2026, 11, j, x), m = h(29, 5).getTime();
+  assert.equal(L.dernierMardi(h(29, 8)), m); assert.equal(L.dernierMardi(h(29, 5)), m); assert.equal(L.dernierMardi(new Date(2027, 0, 4, 23)), m);
+  assert.equal(L.dernierMardi(h(29, 4)), h(22, 5).getTime()); assert.equal(L.dernierMardi(h(28, 12)), h(22, 5).getTime());
+  let d = { ...semaine({ '4_soir': { nom: 'Chili', ingredients: 'riz, saumon, tomates' } }), articles: { liste: { savon: { nom: 'savon', q: {} }, eponge: { nom: 'éponges', q: {} } } } };
+  d = appliquer(d, L.actionCocher(l(d, 'riz'), h(28, 10).getTime())); d = appliquer(d, L.actionCocher(l(d, 'savon'), h(28, 10).getTime()));
+  d = appliquer(d, L.actionCocher(l(d, 'tomate'), h(29, 9).getTime()));
+  assert.equal(L.actionViderCoches(d, L.dernierMardi(h(28, 23))).length, 0);
+  d = appliquer(d, L.actionViderCoches(d, L.dernierMardi(h(29, 10))));
+  assert.deepEqual(L.construireCourses(d, S).lignes.map(x => [x.cle, x.fait]), [['tomate', true], ['saumon', false], ['eponge', false]]);
+  assert.equal(L.actionViderCoches(d, L.dernierMardi(h(29, 10))).length, 0);
 });

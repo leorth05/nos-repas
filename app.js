@@ -186,10 +186,11 @@ function ouvrirCase(s, c) {
 
 /* ---------- Courses ---------- */
 function voirCourses() {
-  const { lignes, base: deBase } = L.construireCourses(docs, semaine), blocs = [];
-  const s = semaine, sans = L.repasSansIngredients(docs, s, L.iso(new Date()));
+  const debut = L.semaineParDefaut(new Date()), blocs = [];
+  const { lignes, base: deBase } = L.construireCourses(docs, debut);
+  const sans = L.repasSansIngredients(docs, debut, L.iso(new Date()));
   if (sans.length) blocs.push(h('div', { className: 'base sans' }, h('b', {}, 'Il manque les ingrédients de :'),
-    h('div', { className: 'puces' }, sans.map(x => h('button', { className: 'puce', onclick: () => ouvrirCase(s, x.case) }, `${x.nom} (${L.nomCase(x.case)})`)))));
+    h('div', { className: 'puces' }, sans.map(x => h('button', { className: 'puce', onclick: () => ouvrirCase(x.semaine, x.case) }, `${x.nom} (${x.quand})`)))));
   for (const rayon of L.RAYONS) {
     const du = lignes.filter(l => l.rayon === rayon);
     if (du.length) blocs.push(h('section', { className: 'bloc', 'data-rayon': L.cle(rayon).replace(/ /g, '-') }, h('h2', { className: 'rayon' }, rayon), h('ul', { className: 'lignes' }, du.map(ligneCourse))));
@@ -197,23 +198,15 @@ function voirCourses() {
   if (!lignes.length) blocs.push(h('div', { className: 'vide' }, h('h2', {}, 'Rien à acheter'), 'Note des ingrédients dans vos repas, ou ajoute un article en bas.'));
   if (deBase.length) blocs.push(h('div', { className: 'base' }, 'Produits de base, non ajoutés. Touche ce qui manque :',
     h('div', { className: 'puces' }, deBase.map(n => h('button', { className: 'puce', onclick: () => ajouterArticle(n) }, n)))));
-  // La liste ne couvre qu'une semaine : on signale celle d'après, et on peut revenir.
-  const suivante = L.plusJours(semaine, 7), defaut = L.semaineParDefaut(new Date());
-  const n = L.construireCourses(docs, suivante).lignes.filter(l => l.besoin).length;
-  const vers = (texte, but) => h('button', { className: 'second', onclick() { semaine = but; afficher(); scrollTo(0, 0); } }, texte);
-  const passages = [semaine !== defaut && vers(`Revenir aux courses du ${dateCourte(defaut)}`, defaut),
-    n && suivante !== defaut && vers(`Semaine du ${dateCourte(suivante)} : ${n} article${n > 1 ? 's' : ''}`, suivante)].filter(Boolean);
-  const faits = lignes.filter(l => l.coche && !l.coche.vide || l.article?.coche);
-  if (faits.length) blocs.push(h('button', { className: 'second', id: 'vider', onclick: () => ecrire(L.actionViderCoches(semaine, faits), 'Articles cochés vidés.') }, `Vider les articles cochés (${faits.length})`));
-  blocs.push(...passages);
+  const faits = lignes.filter(l => l.aCocher);
+  if (faits.length) blocs.push(h('button', { className: 'second', id: 'vider', onclick: () => ecrire(L.actionViderCoches(docs), 'Articles cochés vidés.') }, `Vider les articles cochés (${faits.length})`));
   return blocs;
 }
 function ligneCourse(l) {
-  const notes = l.coche && !l.coche.vide && !l.besoin ? ["N'est plus dans un repas"] : l.detail;
   return h('li', { className: l.fait ? 'fait' : '' },
-    h('button', { className: 'cocher', role: 'checkbox', 'aria-checked': String(l.fait), 'data-id': l.cle, onclick: () => ecrire(L.actionCocher(semaine, l)) },
+    h('button', { className: 'cocher', role: 'checkbox', 'aria-checked': String(l.fait), 'data-id': l.cle, onclick: () => ecrire(L.actionCocher(l)) },
       h('span', { className: 'rond' }, icone(COCHE)),
-      h('span', { className: 'texte' }, h('b', {}, maj(l.nom)), l.alerte && h('small', { className: 'alerte' }, l.alerte), notes.map(n => h('small', {}, n.replace(/(\d) /g, '$1\u00a0')))),
+      h('span', { className: 'texte' }, h('b', {}, maj(l.nom)), l.alerte && h('small', { className: 'alerte' }, l.alerte), l.detail.map(n => h('small', {}, n.replace(/(\d) /g, '$1\u00a0')))),
       l.quantite && h('span', { className: 'qte' }, l.quantite)),
     h('button', { className: 'plus', 'aria-label': `Modifier ${l.nom}`, onclick: () => ouvrirArticle(l) }, icone(POINTS)));
 }
@@ -268,8 +261,8 @@ function entete() {
   const plage = `Du ${dateCourte(semaine)} au ${dateCourte(L.plusJours(semaine, 6))}`;
   $('sous-titre').textContent = plage;
   if (courses) {
-    const { lignes } = L.construireCourses(docs, semaine), n = lignes.filter(l => !l.fait).length;
-    if (lignes.length) $('sous-titre').textContent += n ? `, reste ${n} article${n > 1 ? 's' : ''}` : ', tout est coché';
+    const { lignes } = L.construireCourses(docs, defaut), n = lignes.filter(l => !l.fait).length;
+    $('sous-titre').textContent = `À partir du ${dateCourte(defaut)}${!lignes.length ? '' : n ? `, reste ${n} article${n > 1 ? 's' : ''}` : ', tout est coché'}`;
   }
   $('nav-semaine').hidden = courses; $('ajout').hidden = !courses;
   const repas = deplacement && L.nomRepas(docs, deplacement.semaine, deplacement.case);
@@ -285,6 +278,7 @@ $('apres').addEventListener('click', () => aller(1));
 $('retour').addEventListener('click', () => { if (deplacement) { deplacement = null; afficher(); } else allerA(rang(L.semaineParDefaut(new Date()))); });
 // Appli rouverte un autre jour : on revient à la semaine à préparer.
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) nettoyerMardi();
   if (document.hidden || L.iso(new Date()) === jourVu) return;
   jourVu = L.iso(new Date());
   if (!$('feuille').open) { semaine = L.semaineParDefaut(new Date()); deplacement = null; }
@@ -326,7 +320,18 @@ function recevoir(nouveaux, meta) {
   if (!firebaseConfig) etat("Version d'essai : tes données restent sur cet appareil.");
   else if (meta.cache) attente = setTimeout(() => etat('Pas de réseau. Tu peux continuer, tout partira à son retour.'), 3000);
   else etat('');
+  if (!meta.cache) { aJour = true; nettoyerMardi(); } else aJour = false;
   afficher();
+}
+// Chaque mardi dès 5 h, à la première ouverture : ce qui a été coché avant disparaît.
+// Seulement sur des données à jour, pour ne pas effacer un article que l'autre vient de redemander.
+let aJour = false, nettoye = 0;
+function nettoyerMardi() {
+  const mardi = L.dernierMardi(new Date());
+  if (!aJour || !base || nettoye === mardi) return;
+  nettoye = mardi;
+  const ch = L.actionViderCoches(docs, mardi);
+  if (ch.length) base.ecrire(ch).catch(() => {});
 }
 function demanderCode(erreur = '') {
   $('appli').hidden = true; $('acces').hidden = false; $('code-erreur').textContent = erreur;
@@ -341,6 +346,7 @@ async function demarrer(code) {
       memoire.poser('nos-repas-code', null); clearTimeout(attente); base = null;
       demanderCode('Ce code ne marche pas. Vérifie-le et recolle-le.');
     });
+    nettoyerMardi();
   } catch { etat("L'appli n'a pas pu s'ouvrir. Vérifie le réseau, puis rouvre-la."); }
 }
 $('form-code').addEventListener('submit', e => {

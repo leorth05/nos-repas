@@ -106,59 +106,91 @@ export function rayonDe(nom, q = {}, choisis = {}) {
 export const estDeBase = nom => /^(sel|gros sel|fleur de sel|poivre|sel poivre|sel et poivre|huile( .*)?|epice.*|paprika|curry|cumin|curcuma|cannelle|muscade|noix de muscade|piment( d espelette| en poudre)?|herbe de provence|origan|thym|laurier|ras el hanout|quatre epice|garam masala)$/.test(cle(nom));
 
 /* ---------- Liste de courses ---------- */
-// docs.articles.liste : ajouts manuels. docs[semaine].coches : coches des ingrédients de la semaine.
-// Une coche garde nom, rayon et quantité achetée : elle survit donc à un changement de repas.
-// « Chili, pour 4 : 400 g » : la part de chaque plat dans le total.
-function detailRepas(l) {
-  const ecrit = (nom, q) => { const t = ecrireQuantite(q || {}); return t ? `${nom} : ${t}` : nom; };
-  const plats = Object.values(l.repas).map(p =>
-    ecrit([p.nom, p.cases.size > 1 && `${p.cases.size} fois`, p.pour4 && p.cases.size === 1 && 'pour 4'].filter(Boolean).join(', '), p.q));
-  if (plats.length && l.article) plats.push(ecrit('Ajouté à la main', l.article.q));
-  // Articles vidés puis redemandés : on n'affiche que le manque, donc on dit ce qui est déjà pris.
-  const pris = l.coche?.vide && ecrireQuantite(l.coche.q || {});
-  if (plats.length && pris) plats.push(`Déjà acheté : ${pris}`);
-  return plats;
-}
-export function construireCourses(docs, semaine) {
-  const choisis = docs.reglages?.rayons || {}, lignes = {}, base = new Map();
-  const ligne = (k, nom) => lignes[k] ||= { cle: k, nom, repas: {}, besoin: null, article: null, coche: null };
+// La liste réunit la semaine « debut » et toutes les suivantes.
+// docs.articles.liste : ajouts manuels. docs[semaine].coches : coches des ingrédients de cette semaine-là.
+// Une coche garde le nom, la quantité achetée et les plats couverts : elle survit donc à un changement de repas.
+const estSemaine = k => /^\d{4}-\d\d-\d\d$/.test(k);
+export const semainesDepuis = (docs, debut) => Object.keys(docs).filter(k => estSemaine(k) && k >= debut).sort();
+const jourMois = s => { const [, m, j] = s.split('-').map(Number); return `${j}/${m}`; };
+const pleine = q => Object.keys(q).length > 0;
 
-  for (let j = 0; j < 7; j++) for (const m of MOMENTS) {
-    const c = `${j}_${m}`, r = lireCase(docs, semaine, c);
-    if (!r || r.restes) continue;
-    const fois = enDouble(docs, semaine, c) ? 2 : 1;
-    for (const ing of lireListe(r.ingredients)) {
-      const k = cle(ing.nom);
-      if (estDeBase(ing.nom)) { base.set(k, ing.nom); continue; }
-      const l = ligne(k, ing.nom);
-      l.besoin = somme(l.besoin || {}, ing.q, fois);
-      const plat = l.repas[cle(r.nom)] ||= { nom: r.nom, q: {}, cases: new Set(), pour4: false };
-      plat.q = somme(plat.q, ing.q, fois);
-      plat.cases.add(c);
-      plat.pour4 ||= fois === 2;
+// « Chili (29/12), pour 4 : 400 g » : la part de chaque plat dans le total.
+function detailRepas(parts, article) {
+  const ecrit = (nom, q) => { const t = ecrireQuantite(q || {}); return t ? `${nom} : ${t}` : nom; };
+  const plats = {};
+  let pris = {};
+  for (const p of parts) {
+    if (p.coche?.vide && !p.manque) continue;
+    if (p.coche?.vide) pris = somme(pris, p.coche.q || {});
+    for (const [k, x] of Object.entries(p.repas)) {
+      const y = plats[k] ||= { nom: x.nom, q: {}, dates: [], pour4: false };
+      y.q = somme(y.q, x.q); y.dates.push(...x.dates); y.pour4 ||= x.pour4;
     }
   }
-  for (const [k, c] of Object.entries(docs[semaine]?.coches || {})) if (c?.nom) {
-    if (c.vide && !lignes[k]) continue;
-    ligne(k, c.nom).coche = c;
+  const lignes = Object.values(plats).map(p =>
+    ecrit(`${p.nom} (${[...new Set(p.dates)].map(jourMois).join(', ')})${p.pour4 && p.dates.length === 1 ? ', pour 4' : ''}`, p.q));
+  if (lignes.length && article) lignes.push(ecrit('Ajouté à la main', article.q));
+  // Articles vidés puis redemandés : on n'affiche que le manque, donc on dit ce qui est déjà pris.
+  if (lignes.length && ecrireQuantite(pris)) lignes.push(`Déjà acheté : ${ecrireQuantite(pris)}`);
+  return lignes;
+}
+export function construireCourses(docs, debut) {
+  const choisis = docs.reglages?.rayons || {}, lignes = {}, base = new Map();
+  const ligne = (k, nom) => lignes[k] ||= { cle: k, nom, parts: {}, article: null };
+  const part = (k, nom, semaine) => ligne(k, nom).parts[semaine] ||= { semaine, repas: {}, besoin: null, coche: null, manque: null };
+
+  for (const semaine of semainesDepuis(docs, debut)) {
+    for (let j = 0; j < 7; j++) for (const m of MOMENTS) {
+      const c = `${j}_${m}`, r = lireCase(docs, semaine, c);
+      if (!r || r.restes) continue;
+      const fois = enDouble(docs, semaine, c) ? 2 : 1;
+      for (const ing of lireListe(r.ingredients)) {
+        const k = cle(ing.nom);
+        if (estDeBase(ing.nom)) { base.set(k, ing.nom); continue; }
+        const p = part(k, ing.nom, semaine);
+        p.besoin = somme(p.besoin || {}, ing.q, fois);
+        const plat = p.repas[cle(r.nom)] ||= { nom: r.nom, q: {}, dates: [], pour4: false };
+        plat.q = somme(plat.q, ing.q, fois);
+        plat.dates.push(plusJours(semaine, j));
+        plat.pour4 ||= fois === 2;
+      }
+    }
+    for (const [k, c] of Object.entries(docs[semaine].coches || {})) if (c?.nom) {
+      if (c.vide && !lignes[k]?.parts[semaine]) continue;
+      part(k, c.nom, semaine).coche = c;
+    }
   }
   for (const [k, a] of Object.entries(docs.articles?.liste || {})) if (a?.nom) ligne(k, a.nom).article = a;
 
   const sortie = [];
-  for (const l of Object.values(lignes)) {
-    const c = l.coche, reste = l.besoin && c ? manque(l.besoin, c.q) : null, ilManque = reste && Object.keys(reste).length > 0;
+  for (const { cle: k, nom, parts: parSemaine, article } of Object.values(lignes)) {
+    const parts = Object.values(parSemaine);
     let aFaire = null, fait = null;
-    if (l.besoin && !c) aFaire = l.besoin;
-    else if (c?.vide) { if (ilManque) aFaire = reste; }
-    else if (c) fait = l.besoin || c.q || {};
-    if (!aFaire && !fait && !l.article) continue;
-    if (l.article) { if (l.article.coche) fait = somme(fait || {}, l.article.q || {}); else aFaire = somme(aFaire || {}, l.article.q || {}); }
-    const q = aFaire || fait;
+    for (const p of parts) {
+      const c = p.coche;
+      if (p.besoin && !c) p.manque = p.besoin;
+      else if (p.besoin) {
+        const reste = manque(p.besoin, c.q);
+        // Sans quantité, on se fie aux plats déjà couverts par la coche.
+        const nouveau = c.plats && Object.entries(p.repas).some(([x, r]) => !pleine(r.q) && !c.plats.includes(x));
+        if (pleine(reste) || nouveau) p.manque = reste;
+      }
+      if (p.manque) aFaire = somme(aFaire || {}, p.manque);
+      if (c && !c.vide) fait = somme(fait || {}, c.q || {});
+    }
+    // Une ligne cochée le reste, avec une alerte s'il en faut plus, sauf si on vient d'en redemander à la main.
+    const redemande = article && !article.coche;
+    if (article) { if (redemande) aFaire = somme(aFaire || {}, article.q || {}); else fait = somme(fait || {}, article.q || {}); }
+    if (!aFaire && !fait) continue;
+    const coche = !!fait && !redemande;
+    const encore = coche && aFaire ? ecrireQuantite(aFaire) : '';
+    const besoin = parts.some(p => p.besoin);
     sortie.push({
-      cle: l.cle, nom: l.nom, detail: detailRepas(l), besoin: l.besoin, article: l.article, coche: c,
-      fait: !aFaire, quantite: ecrireQuantite(q),
-      alerte: c && !c.vide && ilManque ? `Il en faut encore ${ecrireQuantite(reste)}` : '',
-      rayon: rayonDe(l.nom, l.besoin || l.article?.q || {}, choisis),
+      cle: k, nom, parts, article, fait: coche, aCocher: !!fait,
+      quantite: ecrireQuantite(coche ? fait : aFaire),
+      alerte: coche && aFaire ? (encore ? `Il en faut encore ${encore}` : 'Il en faut pour un autre repas') : '',
+      detail: !besoin && parts.length && !article ? ["N'est plus dans un repas"] : detailRepas(parts, article),
+      rayon: rayonDe(nom, parts.find(p => p.besoin)?.besoin || article?.q || {}, choisis),
     });
   }
   const tri = new Intl.Collator('fr').compare;
@@ -167,37 +199,49 @@ export function construireCourses(docs, semaine) {
 }
 
 // Chaque action renvoie des changements { doc, chemin, valeur } ; valeur undefined = effacer.
-export function actionCocher(semaine, l) {
+// « t » date la coche, pour le nettoyage du mardi.
+export function actionCocher(l, t = Date.now()) {
   const ch = [];
+  const article = valeur => ch.push({ doc: 'articles', chemin: ['liste', l.cle], valeur });
   if (!l.fait) {
-    if (l.besoin && (!l.coche || l.coche.vide)) {
-      const v = { nom: l.nom, q: l.besoin };
-      if (l.coche?.vide) v.avant = l.coche.q || {};
-      ch.push({ doc: semaine, chemin: ['coches', l.cle], valeur: v });
+    for (const p of l.parts) if (p.manque) {
+      const v = { nom: l.nom, q: p.besoin, plats: Object.keys(p.repas), t };
+      if (p.coche?.vide) v.avant = { q: p.coche.q || {}, ...(p.coche.plats && { plats: p.coche.plats }) };
+      ch.push({ doc: p.semaine, chemin: ['coches', l.cle], valeur: v });
     }
-    if (l.article && !l.article.coche) ch.push({ doc: 'articles', chemin: ['liste', l.cle], valeur: { ...l.article, coche: true } });
+    if (l.article && !l.article.coche) article({ ...l.article, coche: true, t });
   } else {
-    if (l.coche && !l.coche.vide) ch.push({ doc: semaine, chemin: ['coches', l.cle], valeur: l.coche.avant ? { nom: l.nom, q: l.coche.avant, vide: true } : undefined });
-    if (l.article?.coche) ch.push({ doc: 'articles', chemin: ['liste', l.cle], valeur: { ...l.article, coche: false } });
+    for (const p of l.parts) if (p.coche && !p.coche.vide)
+      ch.push({ doc: p.semaine, chemin: ['coches', l.cle], valeur: p.coche.avant ? { nom: l.nom, ...p.coche.avant, vide: true } : undefined });
+    if (l.article?.coche) article({ nom: l.article.nom, q: l.article.q || {}, coche: false });
   }
   return ch;
 }
-export function actionViderCoches(semaine, lignes) {
-  const ch = [];
-  for (const l of lignes) {
-    if (l.coche && !l.coche.vide) ch.push({ doc: semaine, chemin: ['coches', l.cle], valeur: { nom: l.nom, q: l.coche.q || {}, vide: true } });
-    if (l.article?.coche) ch.push({ doc: 'articles', chemin: ['liste', l.cle], valeur: undefined });
-  }
+// Vider : un ajout manuel disparaît ; un ingrédient est noté comme acheté et ne revient que s'il en faut plus.
+// « avant » limite aux coches plus anciennes que cet instant.
+export function actionViderCoches(docs, avant = Infinity) {
+  const ch = [], vieux = c => (c.t || 0) < avant;
+  for (const semaine of Object.keys(docs).filter(estSemaine)) for (const [k, c] of Object.entries(docs[semaine].coches || {}))
+    if (c?.nom && !c.vide && vieux(c))
+      ch.push({ doc: semaine, chemin: ['coches', k], valeur: { nom: c.nom, q: c.q || {}, ...(c.plats && { plats: c.plats }), vide: true } });
+  for (const [k, a] of Object.entries(docs.articles?.liste || {}))
+    if (a?.coche && vieux(a)) ch.push({ doc: 'articles', chemin: ['liste', k], valeur: undefined });
   return ch;
+}
+// Le dernier mardi à 5 h du matin, à l'heure du téléphone.
+export function dernierMardi(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 5) % 7, 5);
+  if (x > d) x.setDate(x.getDate() - 7);
+  return x.getTime();
 }
 
 // Repas à venir notés sans ingrédients : rien n'arrive dans les courses, il faut le dire.
-export function repasSansIngredients(docs, semaine, aujourdhui) {
+export function repasSansIngredients(docs, debut, aujourdhui) {
   const sans = [];
-  for (let j = 0; j < 7; j++) for (const m of MOMENTS) {
-    const c = `${j}_${m}`, r = lireCase(docs, semaine, c);
-    if (!r?.nom || r.restes || plusJours(semaine, j) < aujourdhui || /^rest(e|o)/.test(cle(r.nom))) continue;
-    if (!lireListe(r.ingredients).length) sans.push({ case: c, nom: r.nom });
+  for (const semaine of semainesDepuis(docs, debut)) for (let j = 0; j < 7; j++) for (const m of MOMENTS) {
+    const c = `${j}_${m}`, r = lireCase(docs, semaine, c), date = plusJours(semaine, j);
+    if (!r?.nom || r.restes || date < aujourdhui || /^rest(e|o)/.test(cle(r.nom))) continue;
+    if (!lireListe(r.ingredients).length) sans.push({ semaine, case: c, nom: r.nom, quand: `${JOURS[j]} ${jourMois(date)}` });
   }
   return sans;
 }
