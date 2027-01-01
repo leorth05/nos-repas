@@ -42,7 +42,7 @@ function annoncer(texte, annuler) {
 }
 
 /* ---------- Semaine ---------- */
-const dateCourte = s => L.depuisIso(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+const dateCourte = s => L.depuisIso(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }).replace(/^1 /, '1er ');
 function titreSemaine() {
   const ecart = Math.round((L.depuisIso(semaine) - L.depuisIso(L.lundiDe(new Date()))) / 6048e5);
   return ecart === 0 ? 'Cette semaine' : ecart === 1 ? 'Semaine prochaine' : ecart === -1 ? 'Semaine passée' : `Semaine du ${dateCourte(semaine)}`;
@@ -103,6 +103,80 @@ $('semaines').addEventListener('scroll', () => {
 // Écran tourné ou redimensionné : on reste sur la même semaine.
 let largeur = 0;
 new ResizeObserver(() => { const l = $('semaines').clientWidth; if (l && l !== largeur) { largeur = l; caler(); } }).observe($('semaines'));
+
+/* ---------- Propose-moi ---------- */
+function ouvrirPropositions() {
+  const s = semaine, liste = h('ul', { className: 'lignes' }), valider = h('button', { className: 'principal', onclick: ajouter });
+  const note = h('p', { className: 'aide' }), idees = h('div', { className: 'puces' });
+  const texte = h('textarea', { id: 'idees', rows: 3, placeholder: 'Curry : riz, lait de coco\nQuiche' });
+  let choix = L.proposer(docs, s, new Date());
+  // Des restes n'ont de sens que si la veille est prévue ou cochée.
+  const possible = x => {
+    if (!x.restes) return !!x.plat;
+    const v = L.veille(s, x.case), y = v.semaine === s && choix.find(z => z.case === v.case);
+    return y ? !!y.plat && y.oui : true;
+  };
+  const retenu = x => x.oui && possible(x);
+  function autre(x) {
+    // D'abord les plats pas encore proposés ; sinon on échange avec une autre case.
+    const chez = p => choix.find(y => y !== x && y.plat?.cle === p.cle);
+    const tous = L.platsPour(docs, x.date).sort((a, b) => !!chez(a) - !!chez(b) || (a.ecart === b.ecart ? a.cle.localeCompare(b.cle) : b.ecart - a.ecart));
+    x.vus = [...(x.vus || []), ...(x.plat ? [x.plat.cle] : [])];
+    let suivant = tous.find(p => !x.vus.includes(p.cle));
+    if (!suivant) { x.vus = x.plat ? [x.plat.cle] : []; suivant = tous.find(p => !x.vus.includes(p.cle)); }
+    if (!suivant) { note.textContent = "Pas d'autre plat possible ici. Ajoute des idées plus bas."; return; }
+    const y = chez(suivant), ancien = x.plat;
+    if (y) {
+      y.plat = ancien && L.platsPour(docs, y.date).find(p => p.cle === ancien.cle);
+      y.oui = y.oui && !!y.plat;
+    }
+    x.restes = false; x.plat = suivant; x.oui = true;
+    dessiner();
+  }
+  function dessiner() {
+    liste.replaceChildren(...choix.map(x => {
+      const ok = possible(x), v = L.nomCase(L.veille(s, x.case).case);
+      const nom = x.restes ? 'Restes de la veille' : x.plat?.nom || 'Pas d’idée';
+      const detail = x.restes ? (ok ? `${maj(v)} passe pour 4` : `Coche d'abord ${v}`)
+        : !x.plat ? 'Tous vos plats sont trop récents' : !x.plat.proche ? 'Jamais noté dans une semaine'
+        : `${x.plat.proche < x.date ? 'Dernière fois' : 'Prévu aussi'} le ${dateCourte(x.plat.proche)}`;
+      const jour = `${maj(L.nomCase(x.case))} ${L.depuisIso(x.date).getDate()}`;
+      return h('li', { className: retenu(x) ? 'pris' : '' },
+        h('button', { className: 'cocher', role: 'checkbox', 'aria-checked': String(retenu(x)), disabled: !ok, 'data-prop': x.case, onclick() { x.oui = !x.oui; dessiner(); } },
+          h('span', { className: 'rond' }, icone(COCHE)),
+          h('span', { className: 'texte' }, h('small', {}, jour), h('b', {}, nom), h('small', {}, detail))),
+        (x.plat || x.restes) && h('button', { className: 'autre', 'aria-label': `Autre idée pour ${jour}`, onclick: () => autre(x) }, 'Autre'));
+    }));
+    const n = choix.filter(retenu).length, recents = choix.some(x => x.plat?.recent);
+    note.textContent = recents ? 'Les plats mangés il y a moins de 2 semaines ne sont pas cochés : à vous de voir.' : 'Les plats les plus anciens d’abord. Touche « Autre » pour changer.';
+    valider.textContent = n ? `Ajouter ${n} repas` : 'Coche au moins un repas';
+    valider.disabled = !n;
+    const notees = Object.entries(docs.plats?.liste || {}).filter(([, p]) => p?.nom);
+    idees.replaceChildren(...notees.map(([k, p]) => h('button', { type: 'button', className: 'puce', 'aria-label': `Retirer l'idée ${p.nom}`, onclick() {
+      ecrire([{ doc: 'plats', chemin: ['liste', k], valeur: undefined }]); choix = L.proposer(docs, s, new Date()); dessiner();
+    } }, `${p.nom} ×`)));
+    idees.hidden = !notees.length;
+  }
+  function ajouter() {
+    // Une case remplie entre-temps par l'autre personne n'est pas écrasée.
+    const ch = choix.filter(x => retenu(x) && !L.lireCase(docs, s, x.case)).map(x => ({ doc: s, chemin: ['cases', x.case],
+      valeur: x.restes ? { restes: true } : { nom: x.plat.nom, ...(x.plat.ingredients && { ingredients: x.plat.ingredients }) } }));
+    $('feuille').close();
+    ecrire(ch, `${ch.length} repas ajouté${ch.length > 1 ? 's' : ''}.`);
+  }
+  dessiner();
+  ouvrirFeuille('Propose-moi', note, liste, valider, h('form', { className: 'idees', onsubmit(e) {
+    e.preventDefault();
+    const ch = L.lireIdees(texte.value).map(p => ({ doc: 'plats', chemin: ['liste', L.cle(p.nom)], valeur: p }));
+    if (!ch.length) return texte.focus();
+    texte.value = '';
+    ecrire(ch);
+    choix = L.proposer(docs, s, new Date());
+    dessiner();
+    $('feuille').scrollTo({ top: 0, behavior: calme.matches ? 'instant' : 'smooth' });
+  } }, h('label', {}, 'Vos idées de plats', texte, h('small', {}, 'Un plat par ligne. Ingrédients facultatifs, après deux-points.')),
+  idees, h('button', { className: 'second' }, 'Ajouter à nos idées')));
+}
 
 function poserIci(semaine, c) {
   const d = deplacement; deplacement = null;
@@ -255,6 +329,7 @@ let finBouge;
 for (const [t, v] of [['touchstart', true], ['touchend', false], ['touchcancel', false]]) $('semaines').addEventListener(t, () => { doigt = v; }, { passive: true });
 let doigt = false;
 const enMouvement = () => bouge || doigt;
+const peutProposer = () => semaine >= L.semaineParDefaut(new Date()) && L.casesLibres(docs, semaine, new Date()).length > 0;
 function entete() {
   const courses = vue === 'courses', defaut = L.semaineParDefaut(new Date());
   $('titre').textContent = courses ? 'Courses' : titreSemaine();
@@ -266,16 +341,24 @@ function entete() {
   }
   $('nav-semaine').hidden = courses; $('ajout').hidden = !courses;
   const repas = deplacement && L.nomRepas(docs, deplacement.semaine, deplacement.case);
-  $('retour').textContent = deplacement ? `Annuler le déplacement` : semaine === defaut ? 'Glisse pour changer' : 'Revenir à la bonne semaine';
-  $('retour').disabled = !deplacement && semaine === defaut;
+  const propose = !deplacement && peutProposer();
+  $('retour').textContent = deplacement ? `Annuler le déplacement` : propose ? 'Propose-moi' : semaine === defaut ? 'Glisse pour changer' : 'Revenir à la bonne semaine';
+  $('retour').disabled = !deplacement && !propose && semaine === defaut;
+  $('retour').classList.toggle('propose', propose);
   if (deplacement && !courses) $('sous-titre').textContent = `Où mettre « ${repas} » ?`;
   for (const b of document.querySelectorAll('nav button')) b.dataset.vue === vue ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
 }
-for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => { vue = b.dataset.vue; deplacement = null; afficher(); scrollTo(0, 0); });
+for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => {
+  // Toucher « Semaine » quand on y est déjà ramène à la semaine en cours.
+  const deja = vue === 'semaine' && b.dataset.vue === 'semaine' && !deplacement;
+  vue = b.dataset.vue; deplacement = null;
+  if (deja) allerA(rang(L.semaineParDefaut(new Date()))); else afficher();
+  scrollTo(0, 0);
+});
 const aller = n => allerA(cible + n);
 $('avant').addEventListener('click', () => aller(-1));
 $('apres').addEventListener('click', () => aller(1));
-$('retour').addEventListener('click', () => { if (deplacement) { deplacement = null; afficher(); } else allerA(rang(L.semaineParDefaut(new Date()))); });
+$('retour').addEventListener('click', () => { if (deplacement) { deplacement = null; afficher(); } else if (peutProposer()) ouvrirPropositions(); else allerA(rang(L.semaineParDefaut(new Date()))); });
 // Appli rouverte un autre jour : on revient à la semaine à préparer.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) nettoyerMardi();

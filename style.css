@@ -120,3 +120,12 @@ header h1,header p{padding-right:56px}
 .page{flex:0 0 100%;padding:4px 12px 0;scroll-snap-align:start;scroll-snap-stop:always}
 .sans{margin:0 0 16px;padding:14px;border-radius:20px;background:var(--midi);color:var(--ink)}.sans .puce{background:var(--bg)}
 #vue>.second+.second{margin-top:10px}
+#nav-semaine #retour.propose{background:var(--fort);color:var(--fort-ink);font-weight:700}
+/* Propose-moi */
+.aide{margin:0 0 6px;color:var(--doux);font-size:15px}
+.pris .rond{background:var(--fort)}.pris .rond svg{visibility:visible}
+#feuille .cocher:disabled{opacity:.6}
+.autre{align-self:center;flex:none;min-width:68px;min-height:44px;border-radius:22px;background:var(--carte);font-weight:650;font-size:15px}
+#feuille>.principal{margin-top:16px;position:sticky;bottom:0}.principal:disabled{background:var(--trait);color:var(--doux)}
+.idees{margin-top:26px}
+#feuille>.principal{box-shadow:0 24px 0 var(--bg)}

@@ -114,3 +114,30 @@ test('mardi matin : efface ce qui a été coché avant, garde le reste', () => {
   assert.deepEqual(L.construireCourses(d, S).lignes.map(x => [x.cle, x.fait]), [['tomate', true], ['saumon', false], ['eponge', false]]);
   assert.equal(L.actionViderCoches(d, L.dernierMardi(h(29, 10))).length, 0);
 });
+test('propose-moi : le plus ancien d’abord, jamais à moins d’une semaine, récents non cochés', () => {
+  const M = new Date(2027, 0, 10, 10), N = '2027-01-11';
+  const d = { '2026-12-07': { cases: { '0_soir': { nom: 'Ancien', ingredients: 'riz' }, '1_soir': { nom: 'Resto' } } }, '2026-12-21': { cases: { '0_soir': { nom: 'Moyen' } } }, [P]: { cases: { '0_soir': { nom: 'Récent' }, '6_soir': { nom: 'Hier' } } }, [N]: { cases: { '3_soir': { nom: 'Prévu' } } } };
+  const x = L.proposer(d, N, M);
+  assert.equal(x.length, 13); assert.equal(x[0].plat.nom, 'Ancien'); assert.equal(x[0].plat.ingredients, 'riz'); assert.equal(x[1].plat.nom, 'Moyen');
+  const noms = x.filter(y => y.plat).map(y => y.plat.nom);
+  assert.equal(new Set(noms).size, noms.length); assert.ok(!noms.includes('Prévu') && !noms.includes('Resto'));
+  assert.ok(x.filter(y => y.plat?.nom === 'Hier').every(y => y.date === '2027-01-17'));
+  const rec = x.find(y => y.plat?.nom === 'Récent'); assert.equal(rec.oui, false); assert.equal(rec.plat.proche, '2027-01-04');
+});
+test('propose-moi : idées, restes en gamelle, heures passées', () => {
+  const N = '2027-01-11', idees = L.lireIdees('Curry : riz, 2 oignons\n- Quiche\n\n');
+  assert.deepEqual(idees, [{ nom: 'Curry', ingredients: 'riz, 2 oignons' }, { nom: 'Quiche' }]);
+  const d = { plats: { liste: Object.fromEntries(idees.map(p => [L.cle(p.nom), p])) }, [N]: { cases: { '1_soir': { nom: 'Chili' }, '4_soir': { nom: 'Resto' } } } };
+  const x = L.proposer(d, N, new Date(2027, 0, 12, 15));
+  assert.equal(x[0].case, '2_midi'); assert.equal(x[0].restes, true);
+  assert.ok(!x.find(y => y.case === '5_midi').restes);
+  assert.deepEqual(x.filter(y => y.plat).map(y => y.plat.nom).sort(), ['Curry', 'Quiche']);
+});
+test('propose-moi se met à jour au fil des semaines', () => {
+  const avec = { '2027-01-04': { cases: { '0_soir': { nom: 'Chili' } } }, '2027-01-11': { cases: { '0_soir': { nom: 'Ramen', ingredients: 'nouilles' } } } };
+  const le = (docs, s) => L.proposer(docs, s, new Date(2027, 0, 10, 10)).filter(x => x.oui && x.plat).map(x => x.plat.nom);
+  assert.deepEqual(le(avec, '2027-01-25'), ['Chili', 'Ramen']);
+  // Chili remangé entre-temps : il passe derrière ; un nouveau repas noté entre dans les suggestions.
+  const apres = { ...avec, '2027-01-18': { cases: { '0_soir': { nom: 'Chili' }, '1_soir': { nom: 'Quiche' } } } };
+  assert.deepEqual(le(apres, '2027-02-08'), ['Ramen', 'Chili', 'Quiche']);
+});

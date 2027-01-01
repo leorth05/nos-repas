@@ -257,5 +257,55 @@ export function repasConnus(docs) {
       if (!deja) vus.set(k, { nom: r.nom, ingredients: r.ingredients || '' });
       else if (!deja.ingredients && r.ingredients) deja.ingredients = r.ingredients;
     }
+  // Puis vos idées de plats, notées sans être encore prévues.
+  for (const [k, p] of Object.entries(docs.plats?.liste || {})) if (p?.nom) {
+    const deja = vus.get(k);
+    if (!deja) vus.set(k, { nom: p.nom, ingredients: p.ingredients || '' });
+    else if (!deja.ingredients) deja.ingredients = p.ingredients || '';
+  }
   return [...vus.values()];
+}
+// « Curry : riz, 2 oignons » : un plat par ligne, ingrédients facultatifs.
+export const lireIdees = texte => texte.split('\n').map(l => {
+  const i = l.indexOf(':'), nom = (i < 0 ? l : l.slice(0, i)).replace(/^[\s•*–-]+/, '').trim(), ingredients = i < 0 ? '' : l.slice(i + 1).trim();
+  return { nom, ...(ingredients && { ingredients }) };
+}).filter(p => cle(p.nom));
+
+/* ---------- Propose-moi ---------- */
+const jours = (a, b) => Math.round((depuisIso(a) - depuisIso(b)) / 864e5);
+const estPlat = r => !!r?.nom && !r.restes && !/^rest(e|o)/.test(cle(r.nom));
+export const ECART = 14, ECART_MIN = 7;
+
+// Cases vides encore à venir dans la semaine affichée.
+export function casesLibres(docs, semaine, maintenant) {
+  const auj = iso(maintenant), h = maintenant.getHours(), libres = [];
+  for (let j = 0; j < 7; j++) for (const m of MOMENTS) {
+    const c = `${j}_${m}`, date = plusJours(semaine, j);
+    if (lireCase(docs, semaine, c) || date < auj || (date === auj && h >= (m === 'midi' ? 14 : 21))) continue;
+    libres.push({ case: c, date });
+  }
+  return libres;
+}
+// Plats possibles pour une date, du moins récent au plus récent ; jamais deux fois à moins d'une semaine.
+export function platsPour(docs, date) {
+  const dates = {};
+  for (const s of Object.keys(docs).filter(estSemaine)) for (const [c, r] of Object.entries(docs[s].cases || {}))
+    if (estPlat(r)) (dates[cle(r.nom)] ||= []).push(plusJours(s, Number(c[0])));
+  return repasConnus(docs).filter(estPlat).map(p => {
+    const proche = (dates[cle(p.nom)] || []).sort((a, b) => Math.abs(jours(a, date)) - Math.abs(jours(b, date)))[0];
+    const ecart = proche ? Math.abs(jours(proche, date)) : Infinity;
+    return { ...p, cle: cle(p.nom), proche, ecart, recent: ecart < ECART, hasard: Math.random() };
+  }).filter(p => p.ecart >= ECART_MIN).sort((a, b) => (a.ecart === b.ecart ? a.hasard - b.hasard : b.ecart - a.ecart));
+}
+// Une suggestion par case vide. Gamelle : les restes de la veille d'abord. Un plat récent n'est pas coché d'office.
+export function proposer(docs, semaine, maintenant) {
+  const pris = new Set(), choix = [];
+  for (const x of casesLibres(docs, semaine, maintenant)) {
+    const v = veille(semaine, x.case), avant = choix.find(y => v.semaine === semaine && y.case === v.case);
+    if (gamelleParDefaut(x.case) && (avant?.plat || estPlat(lireCase(docs, v.semaine, v.case)))) { choix.push({ ...x, restes: true, oui: true }); continue; }
+    const plat = platsPour(docs, x.date).find(p => !pris.has(p.cle));
+    if (plat) pris.add(plat.cle);
+    choix.push({ ...x, plat, oui: !!plat && !plat.recent });
+  }
+  return choix;
 }
